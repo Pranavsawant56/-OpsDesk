@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -eu
+cd -- "$(dirname -- "$0")"
+action="${1:-start}"
+case "$action" in
+  start|status|stop|restart) ;;
+  *) echo 'Usage: ./opsdesk [start|status|stop|restart]' >&2; exit 2 ;;
+esac
+if [[ ! -x backend/.venv/Scripts/python.exe ]]; then
+  echo 'Windows virtual environment missing. Check the installation.' >&2
+  exit 1
+fi
+# Normal WSL Windows executable interop only. No elevation or fallback server.
+if ! backend/.venv/Scripts/python.exe -V >/dev/null; then
+  echo "Windows interop unavailable. Run .\opsdesk.cmd $action in Windows PowerShell from the project root." >&2
+  exit 1
+fi
+exec backend/.venv/Scripts/python.exe -u backend/manage_local.py "$action"

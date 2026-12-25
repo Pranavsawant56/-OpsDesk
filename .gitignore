@@ -1,0 +1,42 @@
+# Environment and credentials
+.env
+.env.*
+!.env.example
+.aws/
+.kube/
+kubeconfig*
+
+# Database and uploads
+*.sql
+*.dump
+*.zip
+instance/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+
+# Frontend
+node_modules/
+dist/
+test-results/
+playwright-report/
+
+# Logs and coverage
+*.log
+.coverage
+htmlcov/
+coverage/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+*.tfvars
+*.tfvars.json
+!*.example.tfvars
