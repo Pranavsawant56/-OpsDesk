@@ -326,3 +326,98 @@ jobs:
           ignore-unfixed: "false"
           exit-code: "1"
           timeout: "10m"
+
+    
+  # Publish scanned Docker images to AWS ECR
+
+  publish-images:
+    name: Publish Docker Images to ECR
+
+    needs:
+      - trivy-scan
+
+    if: github.ref == 'refs/heads/main'
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+
+    outputs:
+      image_tag: ${{ steps.publish.outputs.image_tag }}
+
+    steps:
+      - name: Download backend image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: scanned-image-backend
+          path: artifacts/backend
+
+      - name: Download frontend image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: scanned-image-frontend
+          path: artifacts/frontend
+
+      - name: Load scanned Docker images
+        run: |
+          docker load -i artifacts/backend/opsdesk-backend.tar
+          docker load -i artifacts/frontend/opsdesk-frontend.tar
+
+      - name: Authenticate with AWS
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        with:
+          role-to-assume: ${{ vars.ECR_PUBLISH_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+
+      - name: Verify AWS identity
+        run: aws sts get-caller-identity
+
+      - name: Publish images to ECR
+        id: publish
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          IMAGE_TAG="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          aws ecr get-login-password --region "$AWS_REGION" \
+            | docker login \
+                --username AWS \
+                --password-stdin "$REGISTRY"
+
+          for component in backend frontend; do
+
+            docker tag \
+              "opsdesk-${component}:${GITHUB_SHA}" \
+              "${REGISTRY}/opsdesk-${component}:${IMAGE_TAG}"
+
+            docker push \
+              "${REGISTRY}/opsdesk-${component}:${IMAGE_TAG}"
+
+          done
+
+          echo "image_tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Verify published images
+        env:
+          IMAGE_TAG: ${{ steps.publish.outputs.image_tag }}
+        run: |
+          for component in backend frontend; do
+
+            aws ecr describe-images \
+              --repository-name "opsdesk-${component}" \
+              --image-ids "imageTag=${IMAGE_TAG}" \
+              --region "$AWS_REGION" \
+              --query 'imageDetails[].{Tag:imageTags,Digest:imageDigest}' \
+              --output table
+
+          done      
