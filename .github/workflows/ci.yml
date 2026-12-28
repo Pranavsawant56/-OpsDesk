@@ -327,7 +327,25 @@ jobs:
           exit-code: "1"
           timeout: "10m"
 
-    
+      # Save scanned Docker image
+
+      - name: Save scanned Docker image
+        run: |
+          docker save \
+            opsdesk-${{ matrix.component }}:${{ github.sha }} \
+            -o opsdesk-${{ matrix.component }}.tar
+
+      # Upload scanned Docker image artifact
+
+      - name: Upload scanned Docker image
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: scanned-image-${{ matrix.component }}
+          path: opsdesk-${{ matrix.component }}.tar
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
   # Publish scanned Docker images to AWS ECR
 
   publish-images:
@@ -353,6 +371,8 @@ jobs:
       image_tag: ${{ steps.publish.outputs.image_tag }}
 
     steps:
+      # Download scanned Docker image artifacts
+
       - name: Download backend image
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -365,10 +385,14 @@ jobs:
           name: scanned-image-frontend
           path: artifacts/frontend
 
+      # Restore Docker images
+
       - name: Load scanned Docker images
         run: |
           docker load -i artifacts/backend/opsdesk-backend.tar
           docker load -i artifacts/frontend/opsdesk-frontend.tar
+
+      # Authenticate with AWS using OIDC
 
       - name: Authenticate with AWS
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
@@ -379,6 +403,8 @@ jobs:
 
       - name: Verify AWS identity
         run: aws sts get-caller-identity
+
+      # Login, tag and push Docker images
 
       - name: Publish images to ECR
         id: publish
@@ -407,10 +433,15 @@ jobs:
 
           echo "image_tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
 
+      # Verify Docker images in ECR
+
       - name: Verify published images
         env:
           IMAGE_TAG: ${{ steps.publish.outputs.image_tag }}
+        shell: bash
         run: |
+          set -euo pipefail
+
           for component in backend frontend; do
 
             aws ecr describe-images \
@@ -420,4 +451,4 @@ jobs:
               --query 'imageDetails[].{Tag:imageTags,Digest:imageDigest}' \
               --output table
 
-          done      
+          done
