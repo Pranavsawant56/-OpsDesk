@@ -1,0 +1,67 @@
+name: OpsDesk Runner Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  test-runner:
+    if: github.ref == 'refs/heads/main' && github.actor_id == '132139519'
+
+    runs-on: codebuild-opsdesk-deployment-runner-${{ github.run_id }}-${{ github.run_attempt }}
+
+    environment: dev
+
+    timeout-minutes: 10
+
+    steps:
+      - name: Verify runner
+        run: |
+          echo "OpsDesk CodeBuild runner is working"
+          hostname
+          aws --version
+
+      - name: Authenticate with AWS
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+
+      - name: Verify AWS identity
+        run: aws sts get-caller-identity
+
+      - name: Install kubectl
+        run: |
+          VERSION=$(curl -fsSL https://dl.k8s.io/release/stable-1.36.txt)
+
+          curl -fsSLO "https://dl.k8s.io/release/${VERSION}/bin/linux/amd64/kubectl"
+          curl -fsSLO "https://dl.k8s.io/release/${VERSION}/bin/linux/amd64/kubectl.sha256"
+
+          echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+
+          mkdir -p "$HOME/.local/bin"
+          install -m 0755 kubectl "$HOME/.local/bin/kubectl"
+
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Connect to EKS
+        run: |
+          aws eks update-kubeconfig \
+            --name "${{ vars.EKS_CLUSTER_NAME }}" \
+            --region "${{ vars.AWS_REGION }}"
+
+      - name: Verify dev namespace access
+        run: |
+          kubectl --request-timeout=20s get deployments -n dev
+
+      - name: Verify production access is restricted
+        run: |
+          RESULT=$(kubectl --request-timeout=20s auth can-i get deployments -n prod || true)
+
+          echo "Production access: $RESULT"
+
+          test "$RESULT" = "no"
