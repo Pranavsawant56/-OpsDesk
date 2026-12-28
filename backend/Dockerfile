@@ -7,7 +7,9 @@ WORKDIR /app
 
 COPY requirements.txt requirements-runtime.txt ./
 
-RUN pip install --no-cache-dir -r requirements-runtime.txt
+RUN python -m pip install --no-cache-dir -r requirements-runtime.txt \
+    && python -m pip check \
+    && python -m pip uninstall -y pip
 
 RUN groupadd --gid 10001 opsdesk \
     && useradd --uid 10001 --gid 10001 opsdesk \
