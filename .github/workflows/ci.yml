@@ -238,6 +238,15 @@ jobs:
             -t opsdesk-${{ matrix.component }}:${{ github.sha }} \
             ./${{ matrix.component }}
 
+
+      - name: Verify backend Python packages
+        if: matrix.component == 'backend'
+        run: |
+          docker run --rm \
+            --entrypoint sh \
+            opsdesk-backend:${{ github.sha }} \
+            -c 'python -m pip show setuptools; find /usr/local /usr/lib -iname "*setuptools*" 2>/dev/null'      
+
       - name: Trivy security scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
