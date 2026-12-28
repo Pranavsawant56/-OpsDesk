@@ -29,7 +29,95 @@ class LocalStorage:
         return key
 
 
-storage = LocalStorage()
+class S3Storage:
+    def __init__(self):
+        import boto3
+
+        self.bucket = current_app.config["S3_BUCKET"]
+        self.prefix = current_app.config["S3_PREFIX"]
+        self.client = boto3.client(
+            "s3",
+            region_name=current_app.config["AWS_REGION"],
+        )
+
+    def object_key(self, key):
+        return f"{self.prefix}/{key}"
+
+    def put(self, data):
+        key = uuid4().hex
+
+        self.client.put_object(
+            Bucket=self.bucket,
+            Key=self.object_key(key),
+            Body=data,
+        )
+
+        return key
+
+    def get(self, key):
+        from botocore.exceptions import ClientError
+
+        try:
+            response = self.client.get_object(
+                Bucket=self.bucket,
+                Key=self.object_key(key),
+            )
+        except ClientError as exc:
+            code = exc.response["Error"]["Code"]
+
+            if code in ("NoSuchKey", "404", "NotFound"):
+                abort(404)
+
+            current_app.logger.exception("S3 download failed")
+            abort(502, "Attachment storage unavailable.")
+
+        body = response["Body"]
+
+        try:
+            limit = current_app.config["MAX_UPLOAD_BYTES"]
+            data = body.read(limit + 1)
+
+            if len(data) > limit:
+                abort(502, "Stored attachment is too large.")
+
+            return BytesIO(data)
+        finally:
+            body.close()
+
+    def delete(self, key):
+        self.client.delete_object(
+            Bucket=self.bucket,
+            Key=self.object_key(key),
+        )
+
+
+class StorageRouter:
+    def backend(self):
+        driver = current_app.config.get(
+            "UPLOAD_DRIVER", "local"
+        )
+
+        if driver == "s3":
+            return S3Storage()
+
+        return LocalStorage()
+
+    def put(self, data):
+        return self.backend().put(data)
+
+    def get(self, key):
+        result = self.backend().get(key)
+
+        if isinstance(result, Path) and not result.is_file():
+            abort(404)
+
+        return result
+
+    def delete(self, key):
+        self.backend().delete(key)
+
+
+storage = StorageRouter()
 
 
 def validate(file):

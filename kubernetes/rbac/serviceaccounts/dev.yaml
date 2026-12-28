@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: opsdesk-backend
+  namespace: dev
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::305641779613:role/opsdesk-dev-s3-role
+automountServiceAccountToken: false

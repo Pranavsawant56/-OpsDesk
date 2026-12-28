@@ -1,0 +1,65 @@
+apiVersion: v1
+kind: Pod
+
+metadata:
+  name: opsdesk-seed
+  namespace: dev
+
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+
+  containers:
+    - name: seed
+
+      image: 305641779613.dkr.ecr.ap-south-1.amazonaws.com/opsdesk-backend:1.1.1
+      imagePullPolicy: IfNotPresent
+
+      command:
+        - sleep
+        - "900"
+
+      envFrom:
+        - secretRef:
+            name: opsdesk-backend-secrets
+
+      env:
+        - name: APP_ENV
+          value: "production"
+
+        - name: DB_HOST
+          value: "opsdesk-db.cx2esge2i6vj.ap-south-1.rds.amazonaws.com"
+
+        - name: DB_PORT
+          value: "3306"
+
+        - name: DB_NAME
+          value: "opsdesk_dev"
+
+        - name: DB_SSL_CA
+          value: "/app/certs/rds-ca.pem"
+
+        - name: UPLOAD_DRIVER
+          value: "local"
+
+      resources:
+        requests:
+          cpu: "150m"
+          memory: "192Mi"
+
+        limits:
+          cpu: "300m"
+          memory: "384Mi"
+
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL

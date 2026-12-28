@@ -320,12 +320,19 @@ def attachments(key):
 @api.get("/tickets/<int:key>/attachments/<int:aid>")
 def download(key, aid):
     ticket(key)
-    a = Attachment.query.filter_by(id=aid, ticket_id=key).first_or_404()
-    path = storage.get(a.storage_key)
-    if not path.is_file():
-        abort(404)
+
+    a = Attachment.query.filter_by(
+        id=aid,
+        ticket_id=key
+    ).first_or_404()
+
+    attachment = storage.get(a.storage_key)
+
     return send_file(
-        path, as_attachment=True, download_name=a.original_name, mimetype=a.mime_type
+        attachment,
+        as_attachment=True,
+        download_name=a.original_name,
+        mimetype=a.mime_type
     )
 
 

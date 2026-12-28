@@ -1,0 +1,77 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: opsdesk-db-migration
+  namespace: prod 
+
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+
+  template:
+    metadata:
+      labels:
+        app: opsdesk-db-migration
+
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+
+      containers:
+        - name: migration
+
+          image: 305641779613.dkr.ecr.ap-south-1.amazonaws.com/opsdesk-backend:1.1.1
+
+          imagePullPolicy: IfNotPresent
+
+          command:
+            - /bin/sh
+            - -ec
+
+          args:
+            - |
+              flask --app app db upgrade
+              flask --app app db current
+
+          envFrom:
+            - secretRef:
+                name: opsdesk-migration-secrets
+
+          env:
+            - name: APP_ENV
+              value: "production"
+
+            - name: DB_HOST
+              value: "opsdesk-db.cx2esge2i6vj.ap-south-1.rds.amazonaws.com"
+
+            - name: DB_PORT
+              value: "3306"
+
+            - name: DB_NAME
+              value: "opsdesk_prod"
+
+            - name: DB_SSL_CA
+              value: "/app/certs/rds-ca.pem"
+
+            - name: UPLOAD_DRIVER
+              value: "local"
+
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "192Mi"
+            limits:
+              cpu: "300m"
+              memory: "384Mi"
+
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault

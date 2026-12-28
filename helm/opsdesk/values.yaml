@@ -1,0 +1,54 @@
+frontend:
+  replicaCount: 1
+
+  image:
+    repository: 305641779613.dkr.ecr.ap-south-1.amazonaws.com/opsdesk-frontend
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+
+  service:
+    type: ClusterIP
+    port: 80
+
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+    limits:
+      cpu: "100m"
+      memory: "128Mi"
+
+backend:
+  replicaCount: 1
+
+  image:
+    repository: 305641779613.dkr.ecr.ap-south-1.amazonaws.com/opsdesk-backend
+    tag: "1.1.1"
+    pullPolicy: IfNotPresent
+
+  service:
+    type: ClusterIP
+    port: 5000
+
+  serviceAccountName: opsdesk-backend
+
+  resources:
+    requests:
+      cpu: "150m"
+      memory: "192Mi"
+    limits:
+      cpu: "300m"
+      memory: "384Mi"
+
+config:
+  appEnv: production
+  dbHost: ""
+  dbPort: "3306"
+  dbName: ""
+  dbSslCa: /app/certs/rds-ca.pem
+  uploadDriver: s3
+  s3Bucket: opsdesk-attachments-c663554e8691c2062f59d6b2e3
+  awsRegion: ap-south-1
+  maxUploadBytes: "5242880"
+
+existingSecret: opsdesk-backend-secrets

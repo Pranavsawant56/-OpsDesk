@@ -1,0 +1,6 @@
+apiVersion: v2
+name: opsdesk
+description: Full-stack OpsDesk application on AWS EKS
+type: application
+version: 0.1.0
+appVersion: "1.1.0"

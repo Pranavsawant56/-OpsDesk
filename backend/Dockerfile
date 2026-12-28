@@ -7,7 +7,6 @@ WORKDIR /app
 
 COPY requirements.txt requirements-runtime.txt ./
 
-
 RUN pip install --no-cache-dir -r requirements-runtime.txt
 
 RUN groupadd --gid 10001 opsdesk \
@@ -18,6 +17,8 @@ RUN groupadd --gid 10001 opsdesk \
 COPY app/ ./app/
 
 COPY migrations/ ./migrations/
+
+COPY certs/rds-ca.pem /app/certs/rds-ca.pem
 
 USER opsdesk
 

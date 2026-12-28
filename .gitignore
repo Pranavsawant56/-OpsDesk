@@ -5,6 +5,12 @@
 .aws/
 .kube/
 kubeconfig*
+*.key
+*.p12
+*.pfx
+*-credentials.json
+*-credentials.txt
+*private*.pem
 
 # Database and uploads
 *.sql
@@ -40,3 +46,16 @@ tfplan
 *.tfvars
 *.tfvars.json
 !*.example.tfvars
+!*.tfvars.example
+!*.tfvars.json.example
+.terraformrc
+terraform.rc
+
+# Temporary files
+*.tmp
+*.bak
+*.swp
+
+# Operating system
+.DS_Store
+Thumbs.db
