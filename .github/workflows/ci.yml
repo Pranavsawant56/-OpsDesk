@@ -68,7 +68,7 @@ jobs:
         env:
           APP_ENV: development
           DB_HOST: "127.0.0.1"
-          DB_PORT: ${{ job.services.mariadb.ports[3306] }}
+          DB_PORT: ${{ job.services.mariadb.ports['3306'] }}
           DB_NAME: opsdesk_test
           DB_USER: opsdesk_test
           TEST_DB_PASSWORD: opsdesk-ci-only-password
@@ -202,7 +202,6 @@ jobs:
             -Dsonar.qualitygate.wait=true
             -Dsonar.qualitygate.timeout=300
 
-    
   # Docker image build and security scanning
 
   trivy-scan:
@@ -232,20 +231,89 @@ jobs:
         with:
           persist-credentials: false
 
+      # Build Docker image
+
       - name: Build Docker image
         run: |
           docker build --pull \
+            --platform linux/amd64 \
             -t opsdesk-${{ matrix.component }}:${{ github.sha }} \
             ./${{ matrix.component }}
 
+      # Backend smoke test
 
-      - name: Verify backend Python packages
+      - name: Backend container smoke test
         if: matrix.component == 'backend'
         run: |
-          docker run --rm \
-            --entrypoint sh \
-            opsdesk-backend:${{ github.sha }} \
-            -c 'python -m pip show setuptools; find /usr/local /usr/lib -iname "*setuptools*" 2>/dev/null'      
+          trap 'docker logs opsdesk-backend-smoke || true; docker rm -f opsdesk-backend-smoke opsdesk-smoke-db || true; docker network rm opsdesk-smoke || true' EXIT
+
+          DB_PASSWORD=$(openssl rand -hex 24)
+          JWT_SECRET=$(openssl rand -hex 32)
+
+          echo "::add-mask::$DB_PASSWORD"
+          echo "::add-mask::$JWT_SECRET"
+
+          docker network create opsdesk-smoke
+
+          docker run -d \
+            --name opsdesk-smoke-db \
+            --network opsdesk-smoke \
+            -e MARIADB_DATABASE=opsdesk_test \
+            -e MARIADB_USER=opsdesk_test \
+            -e MARIADB_PASSWORD="$DB_PASSWORD" \
+            -e MARIADB_RANDOM_ROOT_PASSWORD=1 \
+            mariadb:10.11
+
+          for _ in $(seq 1 30); do
+            if docker exec opsdesk-smoke-db \
+              healthcheck.sh --connect --innodb_initialized; then
+              break
+            fi
+            sleep 2
+          done
+
+          docker exec opsdesk-smoke-db \
+            healthcheck.sh --connect --innodb_initialized
+
+          docker run -d \
+            --name opsdesk-backend-smoke \
+            --network opsdesk-smoke \
+            -p 127.0.0.1:5000:5000 \
+            -e APP_ENV=production \
+            -e JWT_SECRET_KEY="$JWT_SECRET" \
+            -e DB_HOST=opsdesk-smoke-db \
+            -e DB_PORT=3306 \
+            -e DB_NAME=opsdesk_test \
+            -e DB_USER=opsdesk_test \
+            -e DB_PASSWORD="$DB_PASSWORD" \
+            -e UPLOAD_DRIVER=local \
+            opsdesk-backend:${{ github.sha }}
+
+          curl --fail --retry 15 --retry-delay 2 \
+            --retry-connrefused --max-time 5 \
+            http://127.0.0.1:5000/health/live
+
+          curl --fail --retry 15 --retry-delay 2 \
+            --retry-connrefused --max-time 5 \
+            http://127.0.0.1:5000/health/ready
+
+      # Frontend smoke test
+
+      - name: Frontend container smoke test
+        if: matrix.component == 'frontend'
+        run: |
+          trap 'docker logs opsdesk-frontend-smoke || true; docker rm -f opsdesk-frontend-smoke || true' EXIT
+
+          docker run -d \
+            --name opsdesk-frontend-smoke \
+            -p 127.0.0.1:8080:80 \
+            opsdesk-frontend:${{ github.sha }}
+
+          curl --fail --retry 15 --retry-delay 2 \
+            --retry-connrefused --max-time 5 \
+            http://127.0.0.1:8080/
+
+      # Trivy security scanning
 
       - name: Trivy security scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -257,4 +325,4 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: "false"
           exit-code: "1"
-          timeout: "10m"        
+          timeout: "10m"
