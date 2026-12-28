@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 jobs:
-  # Backend testing
+  # Backend testing and coverage
 
   backend-test:
     name: Backend Testing
@@ -47,12 +47,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
 
       - name: Setup Python
-        uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
         with:
           python-version: "3.14"
 
@@ -64,7 +64,7 @@ jobs:
       - name: Check dependencies
         run: python -m pip check
 
-      - name: Run backend tests
+      - name: Run backend tests with coverage
         env:
           APP_ENV: development
           DB_HOST: "127.0.0.1"
@@ -74,9 +74,24 @@ jobs:
           TEST_DB_PASSWORD: opsdesk-ci-only-password
           UPLOAD_DRIVER: local
 
-        run: python -m pytest -q
+        run: |
+          python -m pytest -q \
+            --cov=app \
+            --cov-branch \
+            --cov-report=term-missing \
+            --cov-report=xml:coverage.xml
 
-  # Frontend testing
+          sed -i "s|<source>$PWD/app</source>|<source>backend/app</source>|" coverage.xml
+
+      - name: Upload backend coverage
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: backend-coverage
+          path: backend/coverage.xml
+          if-no-files-found: error
+          retention-days: 3
+
+  # Frontend testing and coverage
 
   frontend-test:
     name: Frontend Testing
@@ -89,23 +104,39 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: "24"
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Run frontend tests
-        run: npm test
+      - name: Run frontend tests with coverage
+        run: |
+          npm test -- \
+            --coverage \
+            --coverage.provider=v8 \
+            --coverage.reporter=text \
+            --coverage.reporter=lcov \
+            --coverage.include='src/**/*.{ts,tsx}'
+
+          sed -i 's|^SF:src/|SF:frontend/src/|' coverage/lcov.info
 
       - name: Build frontend
         run: npm run build
+
+      - name: Upload frontend coverage
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 3
 
   # SonarQube code analysis
 
@@ -127,13 +158,30 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Download backend coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: backend-coverage
+          path: backend
+
+      - name: Download frontend coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+
+      - name: Verify coverage reports
+        run: |
+          test -s backend/coverage.xml
+          test -s frontend/coverage/lcov.info
+
       - name: Cache SonarQube packages
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.sonar/cache
           key: ${{ runner.os }}-sonar
@@ -144,8 +192,10 @@ jobs:
         id: auth
 
       - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
         with:
           args: >
             -Dsonar.organization=${{ steps.auth.outputs.organization }}
             -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
+            -Dsonar.python.coverage.reportPaths=backend/coverage.xml
+            -Dsonar.javascript.lcov.reportPaths=frontend/coverage/lcov.info
