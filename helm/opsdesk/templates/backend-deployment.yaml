@@ -10,7 +10,9 @@ metadata:
     app.kubernetes.io/component: backend
 
 spec:
+  {{- if not .Values.backend.autoscaling.enabled }}
   replicas: {{ coalesce .Values.backend.replicaCount .Values.backend.replicas 1 }}
+  {{- end }}
 
   selector:
     matchLabels:

@@ -1,3 +1,7 @@
 config:
   dbHost: opsdesk-db.cx2esge2i6vj.ap-south-1.rds.amazonaws.com
   dbName: opsdesk_dev
+
+backend:
+  autoscaling:
+    enabled: true

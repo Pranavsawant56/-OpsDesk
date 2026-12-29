@@ -19,6 +19,12 @@ frontend:
       memory: "128Mi"
 
 backend:
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 2
+    targetCPUUtilizationPercentage: 60
+
   replicaCount: 1
 
   image:
