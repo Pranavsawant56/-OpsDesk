@@ -1,0 +1,28 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+
+metadata:
+  name: opsdesk-backend
+  namespace: monitoring
+  labels:
+    release: opsdesk-monitoring
+
+spec:
+  namespaceSelector:
+    matchNames:
+      - dev
+      - staging
+      - prod
+
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opsdesk
+      app.kubernetes.io/instance: opsdesk
+      app.kubernetes.io/component: backend
+
+  endpoints:
+    - port: http
+      path: /internal/metrics
+      interval: 30s
+      scrapeTimeout: 10s
+      scheme: http

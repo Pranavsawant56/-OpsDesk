@@ -1,0 +1,92 @@
+# Prometheus configuration
+
+prometheus:
+  enabled: true
+
+  prometheusSpec:
+    replicas: 1
+
+    scrapeInterval: 30s
+    evaluationInterval: 30s
+
+    retention: 24h
+    retentionSize: 1GB
+
+    resources:
+      requests:
+        cpu: "200m"
+        memory: "512Mi"
+      limits:
+        cpu: "1000m"
+        memory: "1Gi"
+
+    storageSpec: {}
+
+# Grafana configuration
+
+grafana:
+  enabled: true
+
+  replicas: 1
+
+  service:
+    type: ClusterIP
+
+  persistence:
+    enabled: false
+
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+
+# Alertmanager configuration
+
+alertmanager:
+  enabled: true
+
+  alertmanagerSpec:
+    replicas: 1
+
+    resources:
+      requests:
+        cpu: "50m"
+        memory: "64Mi"
+      limits:
+        cpu: "200m"
+        memory: "256Mi"
+
+# Prometheus Operator
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "128Mi"
+    limits:
+      cpu: "300m"
+      memory: "512Mi"
+
+# Kubernetes object metrics
+
+kubeStateMetrics:
+  enabled: true
+
+# Worker node metrics
+
+nodeExporter:
+  enabled: true
+
+# Disable inaccessible EKS managed control-plane targets
+
+kubeEtcd:
+  enabled: false
+
+kubeScheduler:
+  enabled: false
+
+kubeControllerManager:
+  enabled: false

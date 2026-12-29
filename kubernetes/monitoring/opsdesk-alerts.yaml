@@ -1,0 +1,64 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+
+metadata:
+  name: opsdesk-alerts
+  namespace: monitoring
+  labels:
+    release: opsdesk-monitoring
+
+spec:
+  groups:
+    - name: opsdesk.application
+      rules:
+
+        - alert: OpsDeskBackendUnavailable
+          expr: |
+            up{service="opsdesk-backend",namespace=~"dev|staging|prod"} == 0
+            or absent(up{service="opsdesk-backend",namespace="dev"})
+            or absent(up{service="opsdesk-backend",namespace="staging"})
+            or absent(up{service="opsdesk-backend",namespace="prod"})
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "OpsDesk backend metrics unavailable in {{ $labels.namespace }}"
+
+        - alert: OpsDeskHighErrorRate
+          expr: |
+            (
+              sum by (namespace) (
+                rate(opsdesk_http_requests_total{namespace=~"dev|staging|prod",status_class="5xx"}[5m])
+              )
+              /
+              sum by (namespace) (
+                rate(opsdesk_http_requests_total{namespace=~"dev|staging|prod"}[5m])
+              )
+            ) > 0.05
+            and
+            sum by (namespace) (
+              increase(opsdesk_http_requests_total{namespace=~"dev|staging|prod"}[5m])
+            ) >= 20
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High API error rate in {{ $labels.namespace }}"
+
+        - alert: OpsDeskSlowAPI
+          expr: |
+            histogram_quantile(
+              0.95,
+              sum by (namespace, le) (
+                rate(opsdesk_http_request_duration_seconds_bucket{namespace=~"dev|staging|prod"}[5m])
+              )
+            ) > 1
+            and
+            sum by (namespace) (
+              increase(opsdesk_http_request_duration_seconds_count{namespace=~"dev|staging|prod"}[5m])
+            ) >= 20
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Slow API responses in {{ $labels.namespace }}"
