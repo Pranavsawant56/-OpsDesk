@@ -1,6 +1,14 @@
 name: OpsDesk Deployment
 
 on:
+  workflow_run:
+    workflows:
+      - OpsDesk CI
+    types:
+      - completed
+    branches:
+      - main
+
   workflow_dispatch:
     inputs:
       image_tag:
@@ -10,19 +18,90 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: opsdesk-deployment
   cancel-in-progress: false
 
 jobs:
+  # Prepare the release
+
+  prepare-release:
+    name: Prepare Release
+
+    if: >-
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/main' &&
+       github.actor_id == '132139519') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.actor.id == 132139519 &&
+       (github.event.workflow_run.event == 'push' ||
+        github.event.workflow_run.event == 'workflow_dispatch'))
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      contents: read
+      actions: read
+
+    outputs:
+      image_tag: ${{ steps.release.outputs.image_tag }}
+
+    steps:
+      - name: Download published release tag
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: published-release
+          path: release
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Prepare image tag
+        id: release
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          MANUAL_TAG: ${{ inputs.image_tag }}
+          CI_SHA: ${{ github.event.workflow_run.head_sha }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
+          CI_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
+            IMAGE_TAG=$(cat release/release-tag.txt)
+
+            EXPECTED_TAG="${CI_SHA}-${CI_RUN_ID}-${CI_RUN_ATTEMPT}"
+
+            if [[ "$IMAGE_TAG" != "$EXPECTED_TAG" ]]; then
+              echo "Release tag does not match the CI run"
+              exit 1
+            fi
+          else
+            IMAGE_TAG="$MANUAL_TAG"
+          fi
+
+          if [[ ! "$IMAGE_TAG" =~ ^[a-f0-9]{40}-[0-9]+-[0-9]+$ ]]; then
+            echo "Invalid release tag"
+            exit 1
+          fi
+
+          echo "image_tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+
+          echo "Selected release: $IMAGE_TAG"
+
   # Development deployment
 
   deploy-dev:
     name: Deploy to Development
 
-    if: github.ref == 'refs/heads/main' && github.actor_id == '132139519'
+    needs:
+      - prepare-release
 
     runs-on:
       - codebuild-opsdesk-deployment-runner-${{ github.run_id }}-${{ github.run_attempt }}
@@ -32,8 +111,12 @@ jobs:
 
     timeout-minutes: 15
 
+    permissions:
+      contents: read
+      id-token: write
+
     env:
-      IMAGE_TAG: ${{ inputs.image_tag }}
+      IMAGE_TAG: ${{ needs.prepare-release.outputs.image_tag }}
       NAMESPACE: dev
 
     steps: &deployment_steps
@@ -94,6 +177,7 @@ jobs:
           ARCHIVE="helm-${HELM_VERSION}-linux-amd64.tar.gz"
 
           curl --proto "=https" --proto-redir "=https" -fsSLO "https://get.helm.sh/${ARCHIVE}"
+
           curl --proto "=https" --proto-redir "=https" -fsSLO "https://get.helm.sh/${ARCHIVE}.sha256sum"
 
           sha256sum --check "${ARCHIVE}.sha256sum"
@@ -161,6 +245,7 @@ jobs:
     name: Deploy to Staging
 
     needs:
+      - prepare-release
       - deploy-dev
 
     runs-on:
@@ -171,8 +256,12 @@ jobs:
 
     timeout-minutes: 15
 
+    permissions:
+      contents: read
+      id-token: write
+
     env:
-      IMAGE_TAG: ${{ inputs.image_tag }}
+      IMAGE_TAG: ${{ needs.prepare-release.outputs.image_tag }}
       NAMESPACE: staging
 
     steps: *deployment_steps
@@ -183,6 +272,7 @@ jobs:
     name: Deploy to Production
 
     needs:
+      - prepare-release
       - deploy-staging
 
     runs-on:
@@ -193,8 +283,12 @@ jobs:
 
     timeout-minutes: 15
 
+    permissions:
+      contents: read
+      id-token: write
+
     env:
-      IMAGE_TAG: ${{ inputs.image_tag }}
+      IMAGE_TAG: ${{ needs.prepare-release.outputs.image_tag }}
       NAMESPACE: prod
 
     steps: *deployment_steps
