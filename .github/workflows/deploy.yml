@@ -12,28 +12,31 @@ permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: opsdesk-deployment
+  cancel-in-progress: false
+
 jobs:
+  # Development deployment
+
   deploy-dev:
     name: Deploy to Development
 
     if: github.ref == 'refs/heads/main' && github.actor_id == '132139519'
 
-    runs-on: codebuild-opsdesk-deployment-runner-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on:
+      - codebuild-opsdesk-deployment-runner-${{ github.run_id }}-${{ github.run_attempt }}
+      - deploy-dev
 
     environment: dev
 
     timeout-minutes: 15
 
-    concurrency:
-      group: opsdesk-deploy-dev
-      cancel-in-progress: false
-
     env:
       IMAGE_TAG: ${{ inputs.image_tag }}
+      NAMESPACE: dev
 
-    steps:
-      # Validate the release tag
-
+    steps: &deployment_steps
       - name: Validate release tag
         id: release
         shell: bash
@@ -48,8 +51,6 @@ jobs:
           echo "commit=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
           echo "Deploying release: $IMAGE_TAG"
 
-      # Download Helm chart from the release commit
-
       - name: Checkout repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -61,8 +62,6 @@ jobs:
         run: |
           git merge-base --is-ancestor HEAD origin/main
 
-      # Authenticate with AWS
-
       - name: Authenticate with AWS
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
         with:
@@ -73,13 +72,12 @@ jobs:
       - name: Verify AWS identity
         run: aws sts get-caller-identity
 
-      # Install kubectl
-
       - name: Install kubectl
         run: |
           VERSION=$(curl -fsSL https://dl.k8s.io/release/stable-1.36.txt)
 
           curl -fsSLO "https://dl.k8s.io/release/${VERSION}/bin/linux/amd64/kubectl"
+
           curl -fsSLO "https://dl.k8s.io/release/${VERSION}/bin/linux/amd64/kubectl.sha256"
 
           echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
@@ -89,8 +87,6 @@ jobs:
           install -m 0755 kubectl "$HOME/.local/bin/kubectl"
 
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      # Install Helm
 
       - name: Install Helm
         run: |
@@ -108,61 +104,97 @@ jobs:
 
           helm version --short
 
-      # Connect to EKS
-
       - name: Connect to EKS
         run: |
           aws eks update-kubeconfig \
             --name "${{ vars.EKS_CLUSTER_NAME }}" \
             --region "${{ vars.AWS_REGION }}"
 
-      - name: Verify dev namespace access
+      - name: Verify namespace access
         run: |
-          kubectl get deployments -n dev
-
-      # Validate Helm chart
+          kubectl get deployments -n "$NAMESPACE"
 
       - name: Validate Helm chart
         run: |
           helm lint helm/opsdesk \
-            -f helm/opsdesk/values-dev.yaml \
+            -f "helm/opsdesk/values-${NAMESPACE}.yaml" \
             --set-string backend.image.tag="$IMAGE_TAG" \
             --set-string frontend.image.tag="$IMAGE_TAG"
 
-      # Deploy application to dev
-
-      - name: Deploy OpsDesk to dev
+      - name: Deploy OpsDesk
         run: |
           helm upgrade opsdesk helm/opsdesk \
-            --namespace dev \
-            -f helm/opsdesk/values-dev.yaml \
+            --namespace "$NAMESPACE" \
+            -f "helm/opsdesk/values-${NAMESPACE}.yaml" \
             --set-string backend.image.tag="$IMAGE_TAG" \
             --set-string frontend.image.tag="$IMAGE_TAG" \
             --wait=legacy \
             --rollback-on-failure \
             --timeout 5m
 
-      # Verify deployment
-
       - name: Verify backend rollout
         run: |
           kubectl rollout status \
             deployment/opsdesk-backend \
-            -n dev \
+            -n "$NAMESPACE" \
             --timeout=180s
 
       - name: Verify frontend rollout
         run: |
           kubectl rollout status \
             deployment/opsdesk-frontend \
-            -n dev \
+            -n "$NAMESPACE" \
             --timeout=180s
 
       - name: Verify deployed images
         run: |
-          kubectl get deployments -n dev \
+          kubectl get deployments -n "$NAMESPACE" \
             -o 'custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[*].image'
 
       - name: Verify Helm release
         run: |
-          helm status opsdesk -n dev
+          helm status opsdesk -n "$NAMESPACE"
+
+  # Staging deployment
+
+  deploy-staging:
+    name: Deploy to Staging
+
+    needs:
+      - deploy-dev
+
+    runs-on:
+      - codebuild-opsdesk-deployment-runner-${{ github.run_id }}-${{ github.run_attempt }}
+      - deploy-staging
+
+    environment: staging
+
+    timeout-minutes: 15
+
+    env:
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      NAMESPACE: staging
+
+    steps: *deployment_steps
+
+  # Production deployment
+
+  deploy-prod:
+    name: Deploy to Production
+
+    needs:
+      - deploy-staging
+
+    runs-on:
+      - codebuild-opsdesk-deployment-runner-${{ github.run_id }}-${{ github.run_attempt }}
+      - deploy-prod
+
+    environment: prod
+
+    timeout-minutes: 15
+
+    env:
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      NAMESPACE: prod
+
+    steps: *deployment_steps
