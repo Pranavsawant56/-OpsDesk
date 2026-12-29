@@ -8,7 +8,14 @@ from pathlib import Path
 from threading import Lock
 
 from dotenv import load_dotenv
-from flask import Flask, abort, g, request
+from flask import Flask, Response, abort, g, request
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    CollectorRegistry,
+    Counter,
+    Histogram,
+    generate_latest,
+)
 from flask_migrate import Migrate
 from sqlalchemy import URL, text
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
@@ -214,6 +221,22 @@ def create_app(testing=False, *, restore=False):
 
     mutex = Lock()
 
+    registry = CollectorRegistry()
+
+    http_requests = Counter(
+        "opsdesk_http_requests_total",
+        "Total OpsDesk API requests",
+        ["endpoint", "status_class"],
+        registry=registry,
+    )
+
+    http_duration = Histogram(
+        "opsdesk_http_request_duration_seconds",
+        "OpsDesk API request duration in seconds",
+        ["endpoint"],
+        registry=registry,
+    )
+
     app.logger.setLevel(logging.INFO)
 
     @app.before_request
@@ -226,6 +249,19 @@ def create_app(testing=False, *, restore=False):
     def finish(response):
 
         elapsed = time.monotonic() - g.started
+
+        if request.path.startswith("/api/"):
+            endpoint = request.endpoint or "unmatched"
+            status_class = f"{response.status_code // 100}xx"
+
+            http_requests.labels(
+                endpoint=endpoint,
+                status_class=status_class,
+            ).inc()
+
+            http_duration.labels(
+                endpoint=endpoint,
+            ).observe(elapsed)
 
         with mutex:
             counts["requests"] += 1
@@ -361,5 +397,12 @@ def create_app(testing=False, *, restore=False):
 
         with mutex:
             return dict(counts)
+
+    @app.get("/internal/metrics")
+    def prometheus_metrics():
+        return Response(
+            generate_latest(registry),
+            content_type=CONTENT_TYPE_LATEST,
+        )
 
     return app

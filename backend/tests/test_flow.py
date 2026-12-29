@@ -381,3 +381,41 @@ def test_health(app, monkeypatch, caplog):
 
 def test_csv():
     assert safe("  =1").startswith("'")
+
+
+def test_prometheus_metrics(app):
+    app.add_url_rule(
+        "/api/metrics-probe/<int:status>",
+        endpoint="metrics_probe",
+        view_func=lambda status: ("", status),
+    )
+
+    client = app.test_client()
+
+    assert client.get("/api/metrics-probe/200").status_code == 200
+    assert client.get("/api/metrics-probe/503").status_code == 503
+    assert client.get("/health/live").status_code == 200
+
+    response = client.get("/internal/metrics")
+
+    assert response.status_code == 200
+    assert response.content_type.startswith("text/plain")
+
+    metrics = response.get_data(as_text=True)
+
+    assert (
+        'opsdesk_http_requests_total{endpoint="metrics_probe",status_class="2xx"} 1.0'
+        in metrics
+    )
+
+    assert (
+        'opsdesk_http_requests_total{endpoint="metrics_probe",status_class="5xx"} 1.0'
+        in metrics
+    )
+
+    assert (
+        'opsdesk_http_request_duration_seconds_count{endpoint="metrics_probe"} 2.0'
+        in metrics
+    )
+
+    assert client.get("/internal/metrics").get_data(as_text=True) == metrics
