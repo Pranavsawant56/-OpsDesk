@@ -452,3 +452,18 @@ jobs:
               --output table
 
           done
+
+      - name: Save published release tag
+        env:
+          IMAGE_TAG: ${{ steps.publish.outputs.image_tag }}
+        run: |
+          printf '%s\n' "$IMAGE_TAG" > release-tag.txt
+
+      - name: Upload published release tag
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: published-release
+          path: release-tag.txt
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true    
