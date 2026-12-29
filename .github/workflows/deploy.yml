@@ -31,13 +31,11 @@ jobs:
 
     if: >-
       (github.event_name == 'workflow_dispatch' &&
-       github.ref == 'refs/heads/main' &&
-       github.actor_id == '132139519') ||
+       github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
-       github.event.workflow_run.head_repository.full_name == github.repository &&
-       github.event.workflow_run.actor.id == 132139519 &&
+       github.event.workflow_run.head_repository.id == github.repository_id &&
        (github.event.workflow_run.event == 'push' ||
         github.event.workflow_run.event == 'workflow_dispatch'))
 
@@ -52,6 +50,62 @@ jobs:
       image_tag: ${{ steps.release.outputs.image_tag }}
 
     steps:
+      - name: Verify trusted workflow run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
+          CI_SHA: ${{ github.event.workflow_run.head_sha }}
+          CI_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
+            RUN_ID="$CI_RUN_ID"
+          else
+            RUN_ID="$GITHUB_RUN_ID"
+          fi
+
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+
+          RUN_DATA=$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}")
+
+          jq -e \
+            --arg repo_id "$GITHUB_REPOSITORY_ID" \
+            '.actor.id == 132139519 and
+             (.repository.id | tostring) == $repo_id and
+             (.head_repository.id | tostring) == $repo_id and
+             .head_branch == "main"' \
+            <<< "$RUN_DATA"
+
+          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
+
+            WORKFLOW_ID=$(gh api \
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml" \
+              --jq '.id')
+
+            jq -e \
+              --arg workflow_id "$WORKFLOW_ID" \
+              --arg sha "$CI_SHA" \
+              --arg attempt "$CI_ATTEMPT" \
+              '(.workflow_id | tostring) == $workflow_id and
+               .head_sha == $sha and
+               (.run_attempt | tostring) == $attempt and
+               .conclusion == "success" and
+               (.event == "push" or .event == "workflow_dispatch")' \
+              <<< "$RUN_DATA"
+
+          else
+
+            jq -e '.event == "workflow_dispatch"' \
+              <<< "$RUN_DATA"
+
+          fi
+
+          echo "Trusted workflow verified"
+
       - name: Download published release tag
         if: github.event_name == 'workflow_run'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -74,6 +128,7 @@ jobs:
           set -euo pipefail
 
           if [[ "$EVENT_NAME" == "workflow_run" ]]; then
+
             IMAGE_TAG=$(cat release/release-tag.txt)
 
             EXPECTED_TAG="${CI_SHA}-${CI_RUN_ID}-${CI_RUN_ATTEMPT}"
@@ -82,8 +137,11 @@ jobs:
               echo "Release tag does not match the CI run"
               exit 1
             fi
+
           else
+
             IMAGE_TAG="$MANUAL_TAG"
+
           fi
 
           if [[ ! "$IMAGE_TAG" =~ ^[a-f0-9]{40}-[0-9]+-[0-9]+$ ]]; then
@@ -132,18 +190,30 @@ jobs:
           SOURCE_SHA="${IMAGE_TAG%%-*}"
 
           echo "commit=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+
           echo "Deploying release: $IMAGE_TAG"
 
-      - name: Checkout repository
+      - name: Checkout trusted repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: ${{ steps.release.outputs.commit }}
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify release commit
+      - name: Verify and checkout release commit
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ steps.release.outputs.commit }}
         run: |
-          git merge-base --is-ancestor HEAD origin/main
+          set -euo pipefail
+
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
+
+          git merge-base --is-ancestor "$SOURCE_SHA" HEAD
+
+          git checkout --detach "$SOURCE_SHA"
+
+          echo "Verified release commit: $SOURCE_SHA"
 
       - name: Authenticate with AWS
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
@@ -156,6 +226,7 @@ jobs:
         run: aws sts get-caller-identity
 
       - name: Install kubectl
+        shell: bash
         run: |
           VERSION=$(curl --proto "=https" --proto-redir "=https" -fsSL https://dl.k8s.io/release/stable-1.36.txt)
 
@@ -172,6 +243,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Install Helm
+        shell: bash
         run: |
           HELM_VERSION="v4.3.3"
           ARCHIVE="helm-${HELM_VERSION}-linux-amd64.tar.gz"
@@ -189,10 +261,13 @@ jobs:
           helm version --short
 
       - name: Connect to EKS
+        env:
+          EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
         run: |
           aws eks update-kubeconfig \
-            --name "${{ vars.EKS_CLUSTER_NAME }}" \
-            --region "${{ vars.AWS_REGION }}"
+            --name "$EKS_CLUSTER_NAME" \
+            --region "$AWS_REGION"
 
       - name: Verify namespace access
         run: |
