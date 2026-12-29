@@ -74,11 +74,11 @@ jobs:
 
       - name: Install kubectl
         run: |
-          VERSION=$(curl -fsSL https://dl.k8s.io/release/stable-1.36.txt)
+          VERSION=$(curl --proto "=https" --proto-redir "=https" -fsSL https://dl.k8s.io/release/stable-1.36.txt)
 
-          curl -fsSLO "https://dl.k8s.io/release/${VERSION}/bin/linux/amd64/kubectl"
+          curl --proto "=https" --proto-redir "=https" -fsSLO "https://dl.k8s.io/release/${VERSION}/bin/linux/amd64/kubectl"
 
-          curl -fsSLO "https://dl.k8s.io/release/${VERSION}/bin/linux/amd64/kubectl.sha256"
+          curl --proto "=https" --proto-redir "=https" -fsSLO "https://dl.k8s.io/release/${VERSION}/bin/linux/amd64/kubectl.sha256"
 
           echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
 
@@ -93,8 +93,8 @@ jobs:
           HELM_VERSION="v4.3.3"
           ARCHIVE="helm-${HELM_VERSION}-linux-amd64.tar.gz"
 
-          curl -fsSLO "https://get.helm.sh/${ARCHIVE}"
-          curl -fsSLO "https://get.helm.sh/${ARCHIVE}.sha256sum"
+          curl --proto "=https" --proto-redir "=https" -fsSLO "https://get.helm.sh/${ARCHIVE}"
+          curl --proto "=https" --proto-redir "=https" -fsSLO "https://get.helm.sh/${ARCHIVE}.sha256sum"
 
           sha256sum --check "${ARCHIVE}.sha256sum"
 
