@@ -11,3 +11,4 @@ tests/
 *.sql
 *.dump
 .git/
+coverage.xml

@@ -83,3 +83,32 @@ module "load_balancer" {
   oidc_provider_arn = module.eks.oidc_provider_arn
   oidc_issuer_url   = module.eks.oidc_issuer_url
 }
+
+
+module "github_iam" {
+  source = "../modules/github-iam"
+
+  github_repository          = var.github_repository
+  github_oidc_subject_prefix = var.github_oidc_subject_prefix
+
+  cluster_name = module.eks.cluster_name
+
+  environments = ["dev", "staging", "prod"]
+}
+
+
+
+module "codebuild_runner" {
+  source = "../modules/codebuild-runner"
+
+  project_name = "opsdesk-deployment-runner"
+
+  vpc_id                    = module.network.vpc_id
+  private_subnet_ids        = module.network.private_app_subnet_ids
+  cluster_security_group_id = module.eks.cluster_security_group_id
+
+  github_repository = "https://github.com/${var.github_repository}.git"
+  github_actor_id   = "132139519"
+
+  connection_arn = aws_codeconnections_connection.github.arn
+}
